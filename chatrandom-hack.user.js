@@ -21,6 +21,11 @@
     // Filter beim Laden automatisch setzen (leer "" = nicht anfassen):
     geschlecht: "Nur Weiblich",    // "Jeder" | "Nur Weiblich" | "Nur Männlich" | "Nur Paare" | ""
     land: "Deutschland",           // z.B. "Deutschland", "Vereinigte Staaten" | "" = egal
+    // Widen-Mode: wenn die Filtersuche ohne Treffer hängen bleibt,
+    // das Land zeitweise auf "Alle" öffnen und danach zurück:
+    widenNachSekunden: 60,         // 0 = aus
+    widenDauerSekunden: 300,       // wie lange "Alle Länder" offen bleibt
+    widenToastr: true,             // kleine Meldung oben einblenden
     hideNerviges: true,            // Cookie-/Werbe-Banner wegkultern
     log: true,                     // Konsolen-Logs für Fehlersuche
   };
@@ -52,13 +57,61 @@
     return true;
   }
 
+  // ---------- Widen-Mode (mehr Matches bei enger Suche) ----------
+  let widenActive = false;
+  let widenUntil = 0;
+
+  function toast(msg) {
+    if (!CONFIG.widenToastr) return;
+    let d = document.getElementById("crf-toast");
+    if (!d) {
+      d = document.createElement("div");
+      d.id = "crf-toast";
+      d.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;" +
+        "background:#00a7dd;color:#fff;padding:8px 16px;border-radius:8px;font:600 14px system-ui;" +
+        "box-shadow:0 4px 14px rgba(0,0,0,.35);transition:opacity .4s";
+      document.body.appendChild(d);
+    }
+    d.textContent = msg;
+    d.style.opacity = "1";
+    clearTimeout(d._t);
+    d._t = setTimeout(() => { d.style.opacity = "0"; }, 4000);
+  }
+
+  function setCountry(name, what) {
+    const globe = [...document.querySelectorAll("span,i,div,button,a")].find(el =>
+      el.children.length === 0 && /globe|country|land|flag/i.test(el.className || ""));
+    if (globe) globe.click();
+    setTimeout(() => {
+      const opt = findByText(name, true) || findByText(name);
+      if (opt) clickEl(opt, what);
+    }, 700);
+  }
+
+  function startWiden() {
+    widenActive = true;
+    widenUntil = Date.now() + CONFIG.widenDauerSekunden * 1000;
+    setCountry("Alle", "Widen: Alle Länder");
+    toast("🌍 Keine Treffer mit „" + CONFIG.land + "\" — suche 5 Min. in allen Ländern");
+    log("WIDEN an bis", new Date(widenUntil).toLocaleTimeString());
+  }
+
+  function endWiden() {
+    widenActive = false;
+    toast("🇩🇪 Zurück im Filter: " + CONFIG.land);
+    applyCountryFilter(1);
+    log("WIDEN aus");
+  }
+
   // ---------- Auto-Weiter bei "Kein Video verfügbar" ----------
   let stuckSince = Date.now();
   let lastText = "";
 
   setInterval(() => {
     const t = bodyText();
-    if (t !== lastText) { lastText = t; stuckSince = Date.now(); }
+    // animierte Punkte ("läuft… ...") dürfen den Timer nicht zurücksetzen:
+    const norm = t.replace(/[.…]+/g, "").replace(/\s+/g, " ");
+    if (norm !== lastText) { lastText = norm; stuckSince = Date.now(); }
 
     const noVideo = /Kein Video verfügbar/i.test(t);
     const searching = /l\b|Suche nach/i.test(t) && /läuft/i.test(t);
@@ -71,6 +124,16 @@
 
     if (!CONFIG.autoWeiterSekunden) return;
     const waited = (Date.now() - stuckSince) / 1000;
+
+    // 1b) Widen-Mode: zu lange ohne Treffer -> Land kurz öffnen
+    if (CONFIG.widenNachSekunden) {
+      if (widenActive) {
+        if (Date.now() > widenUntil) endWiden();
+      } else if (searching && waited > CONFIG.widenNachSekunden) {
+        startWiden();
+        return;
+      }
+    }
 
     // 2) Filtersuche klemmt -> Zufalls-Partner-Link
     if (CONFIG.zufallsPartnerNachSekunden &&
