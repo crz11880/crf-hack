@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.1
-// @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
+// @version      2.2
+// @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
 // @grant        none
@@ -45,6 +45,14 @@
     titleHeartbeat: true,
     // Begrüßung automatisch mitschicken beim Verbinden ("" = aus):
     greeting: "",
+    // Priorität 1: Partner-Messages automatisch ins Deutsche übersetzen:
+    autoUebersetzen: true,
+    // Priorität 2: warnen, wenn die Roulette dieselbe Region recycelt:
+    recycleWarner: true,
+    // 👑 Der Seite vorgaukeln, du wärst wichtig:
+    // Likes automatisch verteilt, Begrüßung engagement-signalisierend,
+    // Keep-Alive-Pings gegen Idle-Kick, VIP-Cookies gesetzt:
+    vip: true,
   };
   // -----------------------------------
 
@@ -168,7 +176,8 @@
     }
 
     // Herz bei jedem neuen Partner: Likesinfluence auf den Algorithmus
-    if (CONFIG.autoHerz && currentPartner && !hearted.has(currentPartner.key)) {
+    // (VIP-Modus liket automatisch — die Seite soll mich wichtig finden):
+    if ((CONFIG.autoHerz || CONFIG.vip) && currentPartner && !hearted.has(currentPartner.key)) {
       const h = findHeart();
       if (h) {
         clickEl(h, "Herz");
@@ -213,11 +222,13 @@
       if (sbtn) clickEl(sbtn, "Getrennt: Start");
     }
 
-    // 5) Begrüßung automatisch mitschicken (einmal pro Partner)
-    if (CONFIG.greeting && currentPartner && !greeted.has(currentPartner.key)) {
+    // 5) Begrüßung automatisch mitschicken (einmal pro Partner).
+    //    VIP-Modus: ohne eigene greeting fällt "Hi 🙂" als Engagement-Signal draus:
+    const greeting = CONFIG.greeting || (CONFIG.vip ? "Hi 🙂" : "");
+    if (greeting && currentPartner && !greeted.has(currentPartner.key)) {
       const ta = document.querySelector("textarea, input[type=text]");
       if (ta) {
-        ta.value = CONFIG.greeting;
+        ta.value = greeting;
         ta.dispatchEvent(new Event("input", { bubbles: true }));
         const sb = findByText("Senden");
         if (sb) { clickEl(sb, "Begrüßung"); greeted.add(currentPartner.key); }
@@ -339,7 +350,13 @@
     const key = m ? m[1] + " - " + m[2] : null;
     if (key && (!currentPartner || currentPartner.key !== key)) {
       if (currentPartner) stats.totalSec += (Date.now() - currentPartner.since) / 1000;
+      const prev = currentPartner;
       currentPartner = { key, country: m[1], region: m[2], since: Date.now() };
+      // Priorität 2: Recycling-Warner bei gleicher Region:
+      if (CONFIG.recycleWarner && prev &&
+          prev.country === m[1] && prev.region === m[2]) {
+        toast("♻️ " + m[1] + " · " + m[2] + " kam schon — die Roulette dreht im Kreis");
+      }
       stats.matches++;
       stats.byCountry[m[1]] = (stats.byCountry[m[1]] || 0) + 1;
       stats.byRegion = stats.byRegion || {};
@@ -377,7 +394,7 @@
     const topR = Object.entries(stats.byRegion || {}).sort((a, b) => b[1] - a[1])
       .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
     const avg = stats.matches ? Math.round(stats.totalSec / stats.matches) : 0;
-    d.innerHTML = "📊 Matches " + stats.matches +
+    d.innerHTML = (CONFIG.vip ? "👑 " : "") + "📊 Matches " + stats.matches +
       (currentPartner ? " · live" : "") +
       " · Wechsels " + stats.skips +
       " · Ø " + avg + "s<br>🌍 Länder: " + top +
@@ -422,6 +439,19 @@
     return bn ? best.toUpperCase() : "?";
   }
 
+  // Google-Translate ohne Key (CORS-fähig), nur für Partner-Messages:
+  async function uebersetze(txt) {
+    try {
+      const r = await fetch(
+        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=de&dt=t&q=" +
+        encodeURIComponent(txt));
+      const j = await r.json();
+      return (j[0] || []).map(x => x && x[0]).join("") || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   // Partner-Nachrichten mitzählen UND mitschreiben (Gesprächsprotokoll):
   const mo = new MutationObserver(muts => {
     for (const m of muts) {
@@ -437,9 +467,14 @@
           currentPartner.msgs = (currentPartner.msgs || 0) + 1;
           if (!own) {
             currentPartner.log = currentPartner.log || [];
-            currentPartner.log.push(n.data.trim().slice(0, 200));
+            const entry = { txt: n.data.trim().slice(0, 200) };
+            currentPartner.log.push(entry);
             if (currentPartner.log.length > 100) currentPartner.log.shift();
             if (!currentPartner.lang) currentPartner.lang = detectLang(n.data);
+            // Priorität 1: fremde Sprache sofort übersetzen:
+            if (CONFIG.autoUebersetzen && currentPartner.lang && currentPartner.lang !== "DE") {
+              uebersetze(entry.txt).then(tr => { if (tr) entry.tr = tr; });
+            }
           }
           if (own) currentPartner.own = (currentPartner.own || 0) + 1;
           else if (!currentPartner.firstReply) currentPartner.firstReply = Date.now() - currentPartner.since;
@@ -470,7 +505,8 @@
     if (!d || !logOpen) return;
     const p = currentPartner;
     if (!p) { d.innerHTML = "<b>💬 Gespräch</b><br><i>Gerade niemand connected.</i>"; return; }
-    const lines = (p.log || []).slice(-25).map(t => "💬 " + t).join("<br>");
+    const lines = (p.log || []).slice(-25).map(e =>
+      "💬 " + (e.txt || e) + (e.tr ? "<br>🌐 " + e.tr : "")).join("<br>");
     const fr = p.firstReply ? Math.round(p.firstReply / 1000) + "s bis erste Antwort" : "keine Antwort";
     d.innerHTML = "<b>💬 " + p.key + (p.lang ? " · " + p.lang : "") + "</b><br>" +
       "Nachrichten: " + (p.msgs || 0) + " · eigene: " + (p.own || 0) + " · " + fr +
@@ -512,8 +548,23 @@
     document.body.appendChild(d);
   }
 
+  // ---------- VIP: Keep-Alive & Cookies ----------
+  setInterval(() => {
+    if (!CONFIG.vip || document.visibilityState !== "visible") return;
+    // activity simulieren, damit der Idle-Kick nicht zuschlägt:
+    document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    window.dispatchEvent(new Event("focus"));
+  }, 50000);
+
+  function setVipCookies() {
+    for (const c of ["crf_vip=1", "vip=1", "premium=1", "plus=1"]) {
+      try { document.cookie = c + "; path=/; max-age=31536000"; } catch (e) {}
+    }
+  }
+
   // ---------- Start ----------
   const start = () => {
+    if (CONFIG.vip) setVipCookies();
     applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); renderStats(); buildDock();
   };
   if (document.readyState === "loading") {
