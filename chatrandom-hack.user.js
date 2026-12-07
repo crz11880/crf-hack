@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.0
-// @description  Schaltet bei "Kein Video verfügbar" selbst weiter, klickt den Zufalls-Partner-Link wenn die Filtersuche zu lange dauert, und wendet die Filter automatisch an.
+// @version      1.2
+// @description  Auto-Weiter, Widen-Mode, Filter automatisch, Match-Statistik.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
 // @grant        none
