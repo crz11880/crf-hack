@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.4
-// @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Shortcuts N/H/B, Button-Dock.
+// @version      1.5
+// @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
 // @grant        none
@@ -372,9 +372,9 @@
       b.onclick = fn;
       d.appendChild(b);
     };
-    mk("⏭", "Weiter (Taste N)", () => clickEl(findByText("Weiter"), "Dock: Weiter"));
-    mk("♥", "Herz (Taste H)", () => { const h = findHeart(); if (h) clickEl(h, "Dock: Herz"); });
-    mk("🚫", "Partner blocken (Taste B)", () => {
+    mk("⏭", "Weiter", () => clickEl(findByText("Weiter"), "Dock: Weiter"));
+    mk("♥", "Partner likeln", () => { const h = findHeart(); if (h) clickEl(h, "Dock: Herz"); });
+    mk("🚫", "Partner blocken", () => {
       const b = findByText("Nutzer blockieren");
       if (b) clickEl(b, "Dock: Blocken"); else toast("ℹ️ Block-Button nicht gefunden");
     });
@@ -386,19 +386,6 @@
     });
     document.body.appendChild(d);
   }
-
-  // ---------- Tastatur-Steuerung (wer dich matched) ----------
-  addEventListener("keydown", e => {
-    if (e.target && /^(input|textarea)$/i.test(e.target.tagName || "")) return;
-    const k = (e.key || "").toLowerCase();
-    if (k === "n") clickEl(findByText("Weiter"), "Shortcut: Weiter");
-    else if (k === "h") { const h = findHeart(); if (h) clickEl(h, "Shortcut: Herz"); }
-    else if (k === "b") {
-      const b = findByText("Nutzer blockieren");
-      if (b) clickEl(b, "Shortcut: Blocken");
-      else toast("ℹ️ Kein Block-Button gefunden (Modal zu?)");
-    }
-  });
 
   // ---------- Start ----------
   const start = () => {
