@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.7
+// @version      1.8
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -39,6 +39,12 @@
     haltBeiChatSekunden: 60,       // Partner schreibt -> Auto-Skip einfrieren
     // Schwebende Button-Leiste (unten rechts) statt nur Tastatur:
     dock: true,
+    // Nach dem "Getrennt"-Zustand selbst wieder beitreten:
+    autoStartBeiGetrennt: true,
+    // Tab-Titel als Status-Heartbeat (wenn der Tab im Hintergrund läuft):
+    titleHeartbeat: true,
+    // Begrüßung automatisch mitschicken beim Verbinden ("" = aus):
+    greeting: "",
   };
   // -----------------------------------
 
@@ -171,6 +177,31 @@
     // 3) Irgendwo festgesteckt -> Weiter
     if (searching && waited > CONFIG.autoWeiterSekunden) {
       clickEl(findByText("Weiter"), "Weiter (Suche hängt)");
+    }
+
+    // 4) "Getrennt"-Zustand -> selbst wieder beitreten
+    if (CONFIG.autoStartBeiGetrennt && /Getrennt\./.test(t)) {
+      const sbtn = [...document.querySelectorAll("button,a,div,span")].find(e =>
+        (e.innerText || "").trim() === "Start" && e.offsetParent);
+      if (sbtn) clickEl(sbtn, "Getrennt: Start");
+    }
+
+    // 5) Begrüßung automatisch mitschicken (einmal pro Partner)
+    if (CONFIG.greeting && currentPartner && !greeted.has(currentPartner.key)) {
+      const ta = document.querySelector("textarea, input[type=text]");
+      if (ta) {
+        ta.value = CONFIG.greeting;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        const sb = findByText("Senden");
+        if (sb) { clickEl(sb, "Begrüßung"); greeted.add(currentPartner.key); }
+      }
+    }
+
+    // 6) Titel-Heartbeat: Match-Status auch bei minimiertem Tab
+    if (CONFIG.titleHeartbeat) {
+      if (!window.__crfTitle0) window.__crfTitle0 = document.title.replace(/^💬 .* · CRF$/, "").trim();
+      const want = currentPartner ? "💬 " + currentPartner.country + " · CRF" : window.__crfTitle0;
+      if (document.title !== want) document.title = want;
     }
   }, 1500);
 
@@ -329,6 +360,7 @@
   // ---------- Steuer wer matched: Herz + Chat-Beobachtung ----------
   let lastMsg = 0;
   const hearted = new Set();
+  const greeted = new Set();
 
   function findHeart() {
     const el = document.querySelector(
