@@ -28,6 +28,10 @@
     widenToastr: true,             // kleine Meldung oben einblenden
     hideNerviges: true,            // Cookie-/Werbe-Banner wegkultern
     log: true,                     // Konsolen-Logs für Fehlersuche
+    // Match-Statistik: liest die Partner-Kopfzeile ("Land - Region")
+    // und führt Buch über Matches, Länder und Chatdauern (localStorage):
+    stats: true,
+    statsPanel: true,              // kleines Eck-Panel mit den Zahlen
   };
   // -----------------------------------
 
@@ -53,6 +57,7 @@
     if (!el) return false;
     const target = el.closest("a,button,li,[role=button],[onclick]") || el;
     target.click();
+    if (/^Weiter/.test(what)) { stats.skips++; saveStats(); }
     log("geklickt:", what);
     return true;
   }
@@ -169,10 +174,24 @@
     setTimeout(() => {
       const opt = findByText(CONFIG.geschlecht, true) || findByText(CONFIG.geschlecht);
       if (opt && clickEl(opt, "Geschlecht: " + CONFIG.geschlecht)) {
-        // Popup evtl. schließen
-        setTimeout(() => clickEl(findByText("×") || findByText("Schließen"), "Popup zu"), 300);
+        // Popup schließen, notfalls zweiter Versuch + Escape
+        setTimeout(() => {
+          if (!closePopup()) setTimeout(() => closePopup(), 400);
+        }, 400);
       }
     }, 600);
+  }
+
+  function closePopup() {
+    const pop = [...document.querySelectorAll("div")].find(d =>
+      /Geschlechterfilter|Länderfilter/.test(d.innerText || "") && d.offsetParent);
+    if (!pop) return true;
+    const x = [...pop.querySelectorAll("*")].find(e =>
+      /^[×✕✖x]$/i.test((e.innerText || "").trim()) ||
+      /close|schlie/i.test((e.className || "").toString()));
+    if (x) { clickEl(x, "Popup zu"); return true; }
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return false;
   }
 
   function headerShowsLand() {
@@ -194,6 +213,7 @@
       setTimeout(() => {
         const opt = findByText(CONFIG.land, true) || findByText(CONFIG.land);
         if (opt) clickEl(opt, "Land: " + CONFIG.land);
+        setTimeout(closePopup, 400);
         setTimeout(() => {
           if (!headerShowsLand()) {
             if (attempt < 3) { log("Land nicht übernommen, Versuch", attempt + 1); applyCountryFilter(attempt + 1); }
@@ -215,8 +235,78 @@
     document.head.appendChild(s);
   }
 
+  // ---------- Match-Statistik ----------
+  const STATS_KEY = "crf-stats";
+  let stats = { matches: 0, byCountry: {}, totalSec: 0, skips: 0 };
+  let currentPartner = null; // {key, country, region, since}
+  try { stats = Object.assign(stats, JSON.parse(localStorage.getItem(STATS_KEY) || "{}")); } catch (e) {}
+
+  function saveStats() {
+    try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+  }
+
+  function readPartnerLine() {
+    // Kopfzeile im verbundenen Chat, z.B. "Vereinigte Staaten - Hawaii"
+    const re = /^([A-ZÄÖÜ][\wäöüÄÖÜß' .-]{2,40}) - ([A-ZÄÖÜ][\wäöüÄÖÜß' .-]{2,40})$/;
+    for (const el of document.querySelectorAll("div,span,p")) {
+      if (el.children.length > 6) continue;
+      const t = (el.innerText || "").trim();
+      const m = t && re.exec(t);
+      if (m) return m;
+    }
+    return null;
+  }
+
+  function tickStats() {
+    if (!CONFIG.stats) return;
+    const m = readPartnerLine();
+    const key = m ? m[1] + " - " + m[2] : null;
+    if (key && (!currentPartner || currentPartner.key !== key)) {
+      if (currentPartner) stats.totalSec += (Date.now() - currentPartner.since) / 1000;
+      currentPartner = { key, country: m[1], region: m[2], since: Date.now() };
+      stats.matches++;
+      stats.byCountry[m[1]] = (stats.byCountry[m[1]] || 0) + 1;
+      saveStats();
+      log("Match:", key, "(#" + stats.matches + ")");
+    } else if (!key && currentPartner) {
+      stats.totalSec += (Date.now() - currentPartner.since) / 1000;
+      currentPartner = null;
+      saveStats();
+    }
+    renderStats();
+  }
+
+  function renderStats() {
+    if (!CONFIG.statsPanel) return;
+    let d = document.getElementById("crf-stats");
+    if (!d) {
+      d = document.createElement("div");
+      d.id = "crf-stats";
+      d.style.cssText = "position:fixed;bottom:10px;left:10px;z-index:99998;background:rgba(10,25,35,.85);" +
+        "color:#cfeef7;font:12px/1.5 system-ui;padding:8px 10px;border-radius:8px;cursor:pointer;" +
+        "border:1px solid rgba(0,167,221,.4)";
+      d.title = "Klick = Statistik zurücksetzen";
+      d.onclick = () => {
+        stats = { matches: 0, byCountry: {}, totalSec: 0, skips: 0 };
+        currentPartner = null;
+        saveStats();
+        renderStats();
+      };
+      document.body.appendChild(d);
+    }
+    const top = Object.entries(stats.byCountry).sort((a, b) => b[1] - a[1])
+      .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
+    const avg = stats.matches ? Math.round(stats.totalSec / stats.matches) : 0;
+    d.textContent = "📊 Matches " + stats.matches +
+      (currentPartner ? " · live" : "") +
+      " · Wechsels " + stats.skips +
+      " · Ø " + avg + "s · Top: " + top;
+  }
+
+  setInterval(tickStats, 2000);
+
   // ---------- Start ----------
-  const start = () => { applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); };
+  const start = () => { applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); renderStats(); };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
   } else {
