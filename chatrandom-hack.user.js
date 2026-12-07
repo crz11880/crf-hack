@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.6
+// @version      1.7
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -337,22 +337,66 @@
     return null;
   }
 
-  // Partner-Nachrichten mitzählen (rechte Chat-Spalte, echte Textknoten):
+  // Eigene Nachrichten erkennen (Textfeld-Eingabe kurz davor):
+  let lastOwnInput = 0;
+  document.addEventListener("input", e => {
+    if (/^(textarea|input)$/i.test((e.target && e.target.tagName) || "")) lastOwnInput = Date.now();
+  }, true);
+
+  // Partner-Nachrichten mitzählen UND mitschreiben (Gesprächsprotokoll):
   const mo = new MutationObserver(muts => {
     for (const m of muts) {
       for (const n of m.addedNodes) {
         if (n.nodeType !== 3 || n.data.trim().length < 2) continue;
         const p = n.parentElement;
-        if (!p || p.closest("#crf-toast,#crf-stats")) continue;
+        if (!p || p.closest("#crf-toast,#crf-stats,#crf-log")) continue;
         const r = p.getBoundingClientRect();
         if (r.left > innerWidth * 0.45 && r.top > 80) {
+          const own = Date.now() - lastOwnInput < 800;
           lastMsg = Date.now();
-          if (currentPartner) currentPartner.msgs = (currentPartner.msgs || 0) + 1;
+          if (!currentPartner) continue;
+          currentPartner.msgs = (currentPartner.msgs || 0) + 1;
+          if (!own) {
+            currentPartner.log = currentPartner.log || [];
+            currentPartner.log.push(n.data.trim().slice(0, 200));
+            if (currentPartner.log.length > 100) currentPartner.log.shift();
+          }
+          if (own) currentPartner.own = (currentPartner.own || 0) + 1;
+          else if (!currentPartner.firstReply) currentPartner.firstReply = Date.now() - currentPartner.since;
         }
       }
     }
   });
   mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+  // Gesprächs-Overlay (Dock-💬): letztes Protokoll + Kennzahlen:
+  let logOpen = false;
+  function toggleLog() {
+    logOpen = !logOpen;
+    let d = document.getElementById("crf-log");
+    if (!d) {
+      d = document.createElement("div");
+      d.id = "crf-log";
+      d.style.cssText = "position:fixed;right:12px;bottom:124px;z-index:99997;width:300px;max-height:45vh;" +
+        "overflow:auto;background:rgba(8,22,30,.95);color:#d8f1f8;border:1px solid rgba(0,167,221,.45);" +
+        "border-radius:10px;padding:10px;font:12px/1.55 system-ui;display:none";
+      document.body.appendChild(d);
+    }
+    d.style.display = logOpen ? "block" : "none";
+    if (logOpen) renderLog();
+  }
+  function renderLog() {
+    const d = document.getElementById("crf-log");
+    if (!d || !logOpen) return;
+    const p = currentPartner;
+    if (!p) { d.innerHTML = "<b>💬 Gespräch</b><br><i>Gerade niemand connected.</i>"; return; }
+    const lines = (p.log || []).slice(-25).map(t => "💬 " + t).join("<br>");
+    const fr = p.firstReply ? Math.round(p.firstReply / 1000) + "s bis erste Antwort" : "keine Antwort";
+    d.innerHTML = "<b>💬 " + p.key + "</b><br>" +
+      "Nachrichten: " + (p.msgs || 0) + " · eigene: " + (p.own || 0) + " · " + fr +
+      (lines ? "<hr style='border-color:#00a7dd44'>" + lines : "<br><i>(noch nichts geschrieben)</i>");
+  }
+  setInterval(() => { if (logOpen) renderLog(); }, 2000);
 
   // ---------- Schwebende Button-Leiste ----------
   function buildDock() {
@@ -378,6 +422,7 @@
       const b = findByText("Nutzer blockieren");
       if (b) clickEl(b, "Dock: Blocken"); else toast("ℹ️ Block-Button nicht gefunden");
     });
+    mk("💬", "Gesprächsprotokoll", () => toggleLog());
     mk("🌍", "Jetzt in alle Länder weiten", () => startWiden());
     mk("📊", "Statistik-Panel ein/aus", () => {
       CONFIG.statsPanel = !CONFIG.statsPanel;
