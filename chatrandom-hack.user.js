@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.3
-// @description  Auto-Weiter, Widen-Mode, Filter, Statistik, Herz, Shortcuts N/H/B.
+// @version      1.4
+// @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Shortcuts N/H/B, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
 // @grant        none
+// @updateURL    https://raw.githubusercontent.com/crz11880/crf-hack/main/chatrandom-hack.user.js
+// @downloadURL  https://raw.githubusercontent.com/crz11880/crf-hack/main/chatrandom-hack.user.js
 // ==/UserScript==
 
 (() => {
@@ -35,6 +37,8 @@
     // Steuer wer dich matched:
     autoHerz: true,                // Herz bei jedem neuen Partner klicken (likes)
     haltBeiChatSekunden: 60,       // Partner schreibt -> Auto-Skip einfrieren
+    // Schwebende Button-Leiste (unten rechts) statt nur Tastatur:
+    dock: true,
   };
   // -----------------------------------
 
@@ -350,6 +354,39 @@
   });
   mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
+  // ---------- Schwebende Button-Leiste ----------
+  function buildDock() {
+    if (!CONFIG.dock) return;
+    let d = document.getElementById("crf-dock");
+    if (d) return;
+    d = document.createElement("div");
+    d.id = "crf-dock";
+    d.style.cssText = "position:fixed;right:12px;bottom:76px;z-index:99997;display:flex;gap:6px;";
+    const mk = (label, title, fn) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.title = title;
+      b.style.cssText = "width:40px;height:40px;border-radius:10px;" +
+        "border:1px solid rgba(0,167,221,.5);background:#0b2733;color:#cfeef7;" +
+        "font:18px system-ui;cursor:pointer";
+      b.onclick = fn;
+      d.appendChild(b);
+    };
+    mk("⏭", "Weiter (Taste N)", () => clickEl(findByText("Weiter"), "Dock: Weiter"));
+    mk("♥", "Herz (Taste H)", () => { const h = findHeart(); if (h) clickEl(h, "Dock: Herz"); });
+    mk("🚫", "Partner blocken (Taste B)", () => {
+      const b = findByText("Nutzer blockieren");
+      if (b) clickEl(b, "Dock: Blocken"); else toast("ℹ️ Block-Button nicht gefunden");
+    });
+    mk("🌍", "Jetzt in alle Länder weiten", () => startWiden());
+    mk("📊", "Statistik-Panel ein/aus", () => {
+      CONFIG.statsPanel = !CONFIG.statsPanel;
+      const p = document.getElementById("crf-stats");
+      if (p) p.style.display = CONFIG.statsPanel ? "" : "none";
+    });
+    document.body.appendChild(d);
+  }
+
   // ---------- Tastatur-Steuerung (wer dich matched) ----------
   addEventListener("keydown", e => {
     if (e.target && /^(input|textarea)$/i.test(e.target.tagName || "")) return;
@@ -364,7 +401,9 @@
   });
 
   // ---------- Start ----------
-  const start = () => { applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); renderStats(); };
+  const start = () => {
+    applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); renderStats(); buildDock();
+  };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
   } else {
