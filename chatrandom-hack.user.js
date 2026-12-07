@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.5
+// @version      2.6
 // @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -62,6 +62,9 @@
     // Likes automatisch verteilt, Begrüßung engagement-signalisierend,
     // Keep-Alive-Pings gegen Idle-Kick, VIP-Cookies gesetzt:
     vip: true,
+    // Wochenend-Profil: Sa/So fließt der Welt-Pool dichter als der DE-Slice
+    // -> am Wochenende sofort mit "Alle Länder" starten statt DE-zuerst-Warten:
+    weekendLandAuto: true,
   };
   // -----------------------------------
 
@@ -129,6 +132,12 @@
     "russland": "ru", "brasilien": "br", "indien": "in", "schweden": "se",
   };
 
+  // Sa/So = Welt-Pool; Mi/Do & Co. = DE-Slice. Profil umschalten statt raten:
+  function isWeekend() { const d = new Date().getDay(); return d === 0 || d === 6; }
+  function effLand() {
+    return (CONFIG.weekendLandAuto && isWeekend()) ? "" : CONFIG.land;
+  }
+
   function landCode(name) {
     if (!name || /^(alle|all)$/i.test(name)) return "ALL";
     const c = LAND_CODE[String(name).toLowerCase()];
@@ -168,16 +177,17 @@
   }
 
   function startWiden() {
+    if (!effLand()) return; // schon Welt-Pool (Wochenende) — nichts zu weiten
     widenActive = true;
     widenUntil = Date.now() + CONFIG.widenDauerSekunden * 1000;
     setCountry("Alle", "Widen: Alle Länder");
-    toast("🌍 Keine Treffer mit „" + CONFIG.land + "\" — suche 5 Min. in allen Ländern");
+    toast("🌍 Keine Treffer mit „" + effLand() + "\" — suche 5 Min. in allen Ländern");
     log("WIDEN an bis", new Date(widenUntil).toLocaleTimeString());
   }
 
   function endWiden() {
     widenActive = false;
-    toast("🇩🇪 Zurück im Filter: " + CONFIG.land);
+    toast("🇩🇪 Zurück im Filter: " + (effLand() || "Welt-Pool"));
     applyCountryFilter(1);
     log("WIDEN aus");
   }
@@ -310,31 +320,38 @@
     return false;
   }
 
-  function headerShowsLand() {
+  function headerShowsLand(land) {
+    land = land || effLand();
     // Wahrheitsquelle der Seite: localStorage.selCountry ("DE", "ALL", …):
     const cur = storedCountry();
-    if (cur) return cur === landCode(CONFIG.land);
+    if (cur) return cur === landCode(land);
     // Fallback: Flaggen-Icon (#cntr_pref, class "flag-xx"):
     const pref = document.getElementById("cntr_pref");
     if (!pref) return false;
     const m = /flag-([a-z]{2})/i.exec(pref.className || "");
-    return !!m && m[1].toUpperCase() === landCode(CONFIG.land);
+    return !!m && m[1].toUpperCase() === landCode(land);
   }
 
   function applyCountryFilter(attempt) {
-    if (!CONFIG.land) return;
-    if (headerShowsLand()) {
-      log("Land schon gesetzt:", CONFIG.land);
+    const land = effLand();
+    if (!land) {
+      // Wochenende/Welt: kein Filter nötig, aber ALL setzen falls noch DE drin klebt:
+      if (storedCountry() && storedCountry() !== "ALL") setCountry("Alle Länder", "Wochenende: Welt-Pool");
+      else log("Welt-Pool aktiv (kein Länderfilter)");
+      return;
+    }
+    if (headerShowsLand(land)) {
+      log("Land schon gesetzt:", land);
       return;
     }
     attempt = attempt || 1;
-    setCountry(CONFIG.land, "Land: " + CONFIG.land);
+    setCountry(land, "Land: " + land);
     setTimeout(() => {
-      if (!headerShowsLand()) {
+      if (!headerShowsLand(land)) {
         if (attempt < 3) { log("Land nicht übernommen, Versuch", attempt + 1); applyCountryFilter(attempt + 1); }
         else log("Land bleibt", "?");
       } else {
-        log("Land ok:", CONFIG.land);
+        log("Land ok:", land);
         setTimeout(closePopup, 400);
       }
     }, 1500);
@@ -393,6 +410,9 @@
       else stats.filterHits = (stats.filterHits || 0) + 1;
       stats.byRegion = stats.byRegion || {};
       stats.byRegion[m[1] + " · " + m[2]] = (stats.byRegion[m[1] + " · " + m[2]] || 0) + 1;
+      stats.recent = stats.recent || [];
+      stats.recent.unshift(m[1]);
+      if (stats.recent.length > 12) stats.recent.length = 12;
       saveStats();
       log("Match:", key, "(#" + stats.matches + ")");
     } else if (!key && currentPartner) {
@@ -414,7 +434,7 @@
         "border:1px solid rgba(0,167,221,.4)";
       d.title = "Klick = Statistik zurücksetzen";
       d.onclick = () => {
-        stats = { matches: 0, byCountry: {}, byRegion: {}, totalSec: 0, skips: 0 };
+        stats = { matches: 0, byCountry: {}, byRegion: {}, recent: [], totalSec: 0, skips: 0 };
         currentPartner = null;
         saveStats();
         renderStats();
@@ -426,12 +446,18 @@
     const topR = Object.entries(stats.byRegion || {}).sort((a, b) => b[1] - a[1])
       .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
     const avg = stats.matches ? Math.round(stats.totalSec / stats.matches) : 0;
+    const rec = stats.recent || [];
+    const deN = rec.filter(c => c === CONFIG.land).length;
+    const deShare = rec.length ? Math.round((100 * deN) / rec.length) : null;
     d.innerHTML = (CONFIG.vip ? "👑 " : "") + "📊 Matches " + stats.matches +
       " (Filter " + (stats.filterHits || 0) + " / Widen " + (stats.widenHits || 0) + ")" +
       (currentPartner ? " · live" : "") +
       " · Wechsels " + stats.skips +
       " · Ø " + avg + "s<br>🌍 Länder: " + top +
-      "<br>📍 Regionen: " + topR;
+      "<br>📍 Regionen: " + topR +
+      "<br>🇩🇪 DE-Anteil letzte " + rec.length + ": " +
+      (deShare === null ? "–" : deShare + "%") +
+      (isWeekend() && CONFIG.weekendLandAuto ? " · Wochenende: Welt-Pool" : "");
   }
 
   setInterval(tickStats, 2000);
