@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.8
+// @version      1.9
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -96,14 +96,33 @@
     d._t = setTimeout(() => { d.style.opacity = "0"; }, 4000);
   }
 
+  // Länder-Picker: echtes UI-Element ".cntr_wrap" (der Globus-Jäger von
+  // damals traf nur das dekorative Icon — daher landete niewas im Filter):
+  function countryOptionEls() {
+    const body = document.querySelector(".cntr_wrap .select-body") ||
+      document.querySelector(".cntr_wrap");
+    return body ? [...body.querySelectorAll("li,a,div,option,label")] : [];
+  }
+
   function setCountry(name, what) {
-    const globe = [...document.querySelectorAll("span,i,div,button,a")].find(el =>
-      el.children.length === 0 && /globe|country|land|flag/i.test(el.className || ""));
-    if (globe) globe.click();
+    const w = document.querySelector(".cntr_wrap");
+    if (w) w.click();
     setTimeout(() => {
-      const opt = findByText(name, true) || findByText(name);
-      if (opt) clickEl(opt, what);
-    }, 700);
+      let el = countryOptionEls().find(e =>
+        (e.innerText || "").trim().toLowerCase() === name.toLowerCase() && e.offsetParent);
+      if (!el) {
+        const inp = (document.querySelector(".cntr_wrap .select-body") || {}).querySelector
+          ? document.querySelector(".cntr_wrap .select-body input") : null;
+        if (inp) {
+          inp.value = name;
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        el = countryOptionEls().find(e =>
+          (e.innerText || "").trim().toLowerCase() === name.toLowerCase() && e.offsetParent);
+      }
+      if (el) clickEl(el, what || "Land: " + name);
+      else log("Länder-Option nicht gefunden:", name);
+    }, 600);
   }
 
   function startWiden() {
@@ -247,33 +266,25 @@
   }
 
   function headerShowsLand() {
-    // Der Filter-Balken ("Chat-Filter:") muss den Ländernamen zeigen
-    const bar = [...document.querySelectorAll("*")].find(el =>
-      el.children.length === 0 && /Chat-Filter/i.test(el.innerText || ""));
-    const scope = bar ? (bar.parentElement.parentElement || bar.parentElement) : document;
-    return (scope.innerText || "").includes(CONFIG.land);
+    // Der Filter-Balken ("Land: …") muss den Ländernamen zeigen —
+    // nur die Label-Zelle von .cntr_wrap zählen, nicht das ganze Popup:
+    const w = document.querySelector(".cntr_wrap");
+    return w ? (w.innerText || "").includes(CONFIG.land) : false;
   }
 
   function applyCountryFilter(attempt) {
     if (!CONFIG.land) return;
     attempt = attempt || 1;
+    setCountry(CONFIG.land, "Land: " + CONFIG.land);
     setTimeout(() => {
-      // Länder-Dropdown öffnen (Flagge / Globus-Icon)
-      const globe = [...document.querySelectorAll("span,i,div,button,a")].find(el =>
-        el.children.length === 0 && /globe|country|land|flag/i.test(el.className || ""));
-      if (globe) globe.click();
-      setTimeout(() => {
-        const opt = findByText(CONFIG.land, true) || findByText(CONFIG.land);
-        if (opt) clickEl(opt, "Land: " + CONFIG.land);
+      if (!headerShowsLand()) {
+        if (attempt < 3) { log("Land nicht übernommen, Versuch", attempt + 1); applyCountryFilter(attempt + 1); }
+        else log("Land bleibt", "?");
+      } else {
+        log("Land ok:", CONFIG.land);
         setTimeout(closePopup, 400);
-        setTimeout(() => {
-          if (!headerShowsLand()) {
-            if (attempt < 3) { log("Land nicht übernommen, Versuch", attempt + 1); applyCountryFilter(attempt + 1); }
-            else log("Land bleibt", "?");
-          } else log("Land ok:", CONFIG.land);
-        }, 800);
-      }, 700);
-    }, attempt === 1 ? 2000 : 800);
+      }
+    }, 1500);
   }
 
   // ---------- Banner weg ----------
