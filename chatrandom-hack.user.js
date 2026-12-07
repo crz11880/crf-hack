@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.2
-// @description  Auto-Weiter, Widen-Mode, Filter automatisch, Match-Statistik.
+// @version      1.3
+// @description  Auto-Weiter, Widen-Mode, Filter, Statistik, Herz, Shortcuts N/H/B.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
 // @grant        none
@@ -32,6 +32,9 @@
     // und führt Buch über Matches, Länder und Chatdauern (localStorage):
     stats: true,
     statsPanel: true,              // kleines Eck-Panel mit den Zahlen
+    // Steuer wer dich matched:
+    autoHerz: true,                // Herz bei jedem neuen Partner klicken (likes)
+    haltBeiChatSekunden: 60,       // Partner schreibt -> Auto-Skip einfrieren
   };
   // -----------------------------------
 
@@ -127,14 +130,28 @@
       return;
     }
 
+    // Herz bei jedem neuen Partner: Likesinfluence auf den Algorithmus
+    if (CONFIG.autoHerz && currentPartner && !hearted.has(currentPartner.key)) {
+      const h = findHeart();
+      if (h) {
+        clickEl(h, "Herz");
+        hearted.add(currentPartner.key);
+        stats.hearts = (stats.hearts || 0) + 1;
+        saveStats();
+      }
+    }
+
     if (!CONFIG.autoWeiterSekunden) return;
     const waited = (Date.now() - stuckSince) / 1000;
+    // Partner schreibt fröhlich -> nichts automatisch wegschalten:
+    const chatFresh = CONFIG.haltBeiChatSekunden &&
+      (Date.now() - lastMsg) < CONFIG.haltBeiChatSekunden * 1000;
 
     // 1b) Widen-Mode: zu lange ohne Treffer -> Land kurz öffnen
     if (CONFIG.widenNachSekunden) {
       if (widenActive) {
         if (Date.now() > widenUntil) endWiden();
-      } else if (searching && waited > CONFIG.widenNachSekunden) {
+      } else if (searching && !chatFresh && waited > CONFIG.widenNachSekunden) {
         startWiden();
         return;
       }
@@ -304,6 +321,47 @@
   }
 
   setInterval(tickStats, 2000);
+
+  // ---------- Steuer wer matched: Herz + Chat-Beobachtung ----------
+  let lastMsg = 0;
+  const hearted = new Set();
+
+  function findHeart() {
+    const el = document.querySelector(
+      '[class*=heart],[class*=like],[class*=love],[class*=herz],[aria-label*=ike]');
+    if (el) return el.closest("button,[role=button]") || el;
+    return null;
+  }
+
+  // Partner-Nachrichten mitzählen (rechte Chat-Spalte, echte Textknoten):
+  const mo = new MutationObserver(muts => {
+    for (const m of muts) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 3 || n.data.trim().length < 2) continue;
+        const p = n.parentElement;
+        if (!p || p.closest("#crf-toast,#crf-stats")) continue;
+        const r = p.getBoundingClientRect();
+        if (r.left > innerWidth * 0.45 && r.top > 80) {
+          lastMsg = Date.now();
+          if (currentPartner) currentPartner.msgs = (currentPartner.msgs || 0) + 1;
+        }
+      }
+    }
+  });
+  mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+  // ---------- Tastatur-Steuerung (wer dich matched) ----------
+  addEventListener("keydown", e => {
+    if (e.target && /^(input|textarea)$/i.test(e.target.tagName || "")) return;
+    const k = (e.key || "").toLowerCase();
+    if (k === "n") clickEl(findByText("Weiter"), "Shortcut: Weiter");
+    else if (k === "h") { const h = findHeart(); if (h) clickEl(h, "Shortcut: Herz"); }
+    else if (k === "b") {
+      const b = findByText("Nutzer blockieren");
+      if (b) clickEl(b, "Shortcut: Blocken");
+      else toast("ℹ️ Kein Block-Button gefunden (Modal zu?)");
+    }
+  });
 
   // ---------- Start ----------
   const start = () => { applyGenderFilter(); applyCountryFilter(); hideAnnoyances(); renderStats(); };
