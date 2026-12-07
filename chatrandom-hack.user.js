@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.2
+// @version      2.3
 // @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -121,8 +121,13 @@
   };
 
   function setCountry(name, what) {
-    const w = document.querySelector("#cntr_sel") || document.querySelector(".cntr_wrap");
-    if (w) w.click();
+    // Nur öffnen, wenn das Popup zu ist — sonst klickt der Toggle es wieder zu:
+    const visibleOption = () => countryOptionEls().find(e =>
+      (e.innerText || "").trim().toLowerCase() === name.toLowerCase() && e.offsetParent);
+    if (!visibleOption()) {
+      const w = document.querySelector("#cntr_sel") || document.querySelector(".cntr_wrap");
+      if (w) w.click();
+    }
     setTimeout(() => {
       let el = countryOptionEls().find(e =>
         (e.innerText || "").trim().toLowerCase() === name.toLowerCase() && e.offsetParent);
@@ -359,6 +364,9 @@
       }
       stats.matches++;
       stats.byCountry[m[1]] = (stats.byCountry[m[1]] || 0) + 1;
+      // Trennung: Treffer aus dem echten Filter vs. aus dem Widen-Pool:
+      if (widenActive) stats.widenHits = (stats.widenHits || 0) + 1;
+      else stats.filterHits = (stats.filterHits || 0) + 1;
       stats.byRegion = stats.byRegion || {};
       stats.byRegion[m[1] + " · " + m[2]] = (stats.byRegion[m[1] + " · " + m[2]] || 0) + 1;
       saveStats();
@@ -395,6 +403,7 @@
       .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
     const avg = stats.matches ? Math.round(stats.totalSec / stats.matches) : 0;
     d.innerHTML = (CONFIG.vip ? "👑 " : "") + "📊 Matches " + stats.matches +
+      " (Filter " + (stats.filterHits || 0) + " / Widen " + (stats.widenHits || 0) + ")" +
       (currentPartner ? " · live" : "") +
       " · Wechsels " + stats.skips +
       " · Ø " + avg + "s<br>🌍 Länder: " + top +
