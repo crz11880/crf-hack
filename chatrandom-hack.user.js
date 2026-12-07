@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.9
+// @version      2.0
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -104,8 +104,16 @@
     return body ? [...body.querySelectorAll("li,a,div,option,label")] : [];
   }
 
+  const LAND_CODE = {
+    "deutschland": "de", "vereinigte staaten": "us", "großbritannien": "gb",
+    "frankreich": "fr", "österreich": "at", "schweiz": "ch", "ukraine": "ua",
+    "mexiko": "mx", "kanada": "ca", "jamaika": "jm", "polen": "pl",
+    "niederlande": "nl", "italien": "it", "spanien": "es", "türkei": "tr",
+    "russland": "ru", "brasilien": "br", "indien": "in", "schweden": "se",
+  };
+
   function setCountry(name, what) {
-    const w = document.querySelector(".cntr_wrap");
+    const w = document.querySelector("#cntr_sel") || document.querySelector(".cntr_wrap");
     if (w) w.click();
     setTimeout(() => {
       let el = countryOptionEls().find(e =>
@@ -266,10 +274,15 @@
   }
 
   function headerShowsLand() {
-    // Der Filter-Balken ("Land: …") muss den Ländernamen zeigen —
-    // nur die Label-Zelle von .cntr_wrap zählen, nicht das ganze Popup:
-    const w = document.querySelector(".cntr_wrap");
-    return w ? (w.innerText || "").includes(CONFIG.land) : false;
+    // Die Auswahl zeigt sich als Flaggen-Icon (#cntr_pref, class "flag-xx"),
+    // NICHT als Text — deshalb Flag-Code gegen Ländernamen mappen:
+    const pref = document.getElementById("cntr_pref");
+    if (!pref) return false;
+    const m = /flag-([a-z]{2})/i.exec(pref.className || "");
+    if (!m) return (pref.innerText || "").includes(CONFIG.land);
+    const want = LAND_CODE[(CONFIG.land || "").toLowerCase()] ||
+      (CONFIG.land || "").toLowerCase().slice(0, 2);
+    return m[1].toLowerCase() === want;
   }
 
   function applyCountryFilter(attempt) {
