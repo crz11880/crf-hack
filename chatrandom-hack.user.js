@@ -112,18 +112,33 @@
     }, 600);
   }
 
-  function applyCountryFilter() {
+  function headerShowsLand() {
+    // Der Filter-Balken ("Chat-Filter:") muss den Ländernamen zeigen
+    const bar = [...document.querySelectorAll("*")].find(el =>
+      el.children.length === 0 && /Chat-Filter/i.test(el.innerText || ""));
+    const scope = bar ? (bar.parentElement.parentElement || bar.parentElement) : document;
+    return (scope.innerText || "").includes(CONFIG.land);
+  }
+
+  function applyCountryFilter(attempt) {
     if (!CONFIG.land) return;
+    attempt = attempt || 1;
     setTimeout(() => {
       // Länder-Dropdown öffnen (Flagge / Globus-Icon)
       const globe = [...document.querySelectorAll("span,i,div,button,a")].find(el =>
         el.children.length === 0 && /globe|country|land|flag/i.test(el.className || ""));
       if (globe) globe.click();
       setTimeout(() => {
-        const opt = findByText(CONFIG.land);
+        const opt = findByText(CONFIG.land, true) || findByText(CONFIG.land);
         if (opt) clickEl(opt, "Land: " + CONFIG.land);
-      }, 600);
-    }, 2000);
+        setTimeout(() => {
+          if (!headerShowsLand()) {
+            if (attempt < 3) { log("Land nicht übernommen, Versuch", attempt + 1); applyCountryFilter(attempt + 1); }
+            else log("Land bleibt", "?");
+          } else log("Land ok:", CONFIG.land);
+        }, 800);
+      }, 700);
+    }, attempt === 1 ? 2000 : 800);
   }
 
   // ---------- Banner weg ----------
