@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      1.5
+// @version      1.6
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -35,7 +35,7 @@
     stats: true,
     statsPanel: true,              // kleines Eck-Panel mit den Zahlen
     // Steuer wer dich matched:
-    autoHerz: true,                // Herz bei jedem neuen Partner klicken (likes)
+    autoHerz: false,               // Herz automatisch? (Dock-♥ bleibt für manuell)
     haltBeiChatSekunden: 60,       // Partner schreibt -> Auto-Skip einfrieren
     // Schwebende Button-Leiste (unten rechts) statt nur Tastatur:
     dock: true,
