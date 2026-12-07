@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.4
+// @version      2.5
 // @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -15,11 +15,12 @@
 
   // Doppel-Installationen (Drag&Drop + Sync-Import) überleben:
   // nur die erste Kopie darf laufen, sonst kämpfen sie um dieselben Popups:
-  if (window.__crfHackLoaded) {
+  // (DOM-Marker statt window-Flag: TM-Kopien können getrennte Welten haben)
+  if (document.documentElement.dataset.crfLoaded) {
     console.log("[Chatrandom-Hack] Duplikat übersprungen");
     return;
   }
-  window.__crfHackLoaded = true;
+  document.documentElement.dataset.crfLoaded = "1";
 
   // ---------- Einstellungen ----------
   const CONFIG = {
@@ -128,6 +129,16 @@
     "russland": "ru", "brasilien": "br", "indien": "in", "schweden": "se",
   };
 
+  function landCode(name) {
+    if (!name || /^(alle|all)$/i.test(name)) return "ALL";
+    const c = LAND_CODE[String(name).toLowerCase()];
+    return (c || String(name).toLowerCase().slice(0, 2)).toUpperCase();
+  }
+
+  function storedCountry() {
+    try { return (localStorage.getItem("selCountry") || "").toUpperCase(); } catch (e) { return ""; }
+  }
+
   function setCountry(name, what) {
     // Nur öffnen, wenn das Popup zu ist — sonst klickt der Toggle es wieder zu:
     const visibleOption = () => countryOptionEls().find(e =>
@@ -151,6 +162,8 @@
       }
       if (el) clickEl(el, what || "Land: " + name);
       else log("Länder-Option nicht gefunden:", name);
+      // Die Wahrheit der Seite lebt in localStorage.selCountry — mitziehen:
+      try { localStorage.setItem("selCountry", landCode(name)); } catch (e) {}
     }, 600);
   }
 
@@ -298,19 +311,22 @@
   }
 
   function headerShowsLand() {
-    // Die Auswahl zeigt sich als Flaggen-Icon (#cntr_pref, class "flag-xx"),
-    // NICHT als Text — deshalb Flag-Code gegen Ländernamen mappen:
+    // Wahrheitsquelle der Seite: localStorage.selCountry ("DE", "ALL", …):
+    const cur = storedCountry();
+    if (cur) return cur === landCode(CONFIG.land);
+    // Fallback: Flaggen-Icon (#cntr_pref, class "flag-xx"):
     const pref = document.getElementById("cntr_pref");
     if (!pref) return false;
     const m = /flag-([a-z]{2})/i.exec(pref.className || "");
-    if (!m) return (pref.innerText || "").includes(CONFIG.land);
-    const want = LAND_CODE[(CONFIG.land || "").toLowerCase()] ||
-      (CONFIG.land || "").toLowerCase().slice(0, 2);
-    return m[1].toLowerCase() === want;
+    return !!m && m[1].toUpperCase() === landCode(CONFIG.land);
   }
 
   function applyCountryFilter(attempt) {
     if (!CONFIG.land) return;
+    if (headerShowsLand()) {
+      log("Land schon gesetzt:", CONFIG.land);
+      return;
+    }
     attempt = attempt || 1;
     setCountry(CONFIG.land, "Land: " + CONFIG.land);
     setTimeout(() => {
