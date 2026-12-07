@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.0
+// @version      2.1
 // @description  Auto-Weiter, Widen, Filter, Statistik, Herz, Button-Dock.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -313,7 +313,7 @@
 
   // ---------- Match-Statistik ----------
   const STATS_KEY = "crf-stats";
-  let stats = { matches: 0, byCountry: {}, totalSec: 0, skips: 0 };
+  let stats = { matches: 0, byCountry: {}, byRegion: {}, totalSec: 0, skips: 0 };
   let currentPartner = null; // {key, country, region, since}
   try { stats = Object.assign(stats, JSON.parse(localStorage.getItem(STATS_KEY) || "{}")); } catch (e) {}
 
@@ -342,6 +342,8 @@
       currentPartner = { key, country: m[1], region: m[2], since: Date.now() };
       stats.matches++;
       stats.byCountry[m[1]] = (stats.byCountry[m[1]] || 0) + 1;
+      stats.byRegion = stats.byRegion || {};
+      stats.byRegion[m[1] + " · " + m[2]] = (stats.byRegion[m[1] + " · " + m[2]] || 0) + 1;
       saveStats();
       log("Match:", key, "(#" + stats.matches + ")");
     } else if (!key && currentPartner) {
@@ -363,7 +365,7 @@
         "border:1px solid rgba(0,167,221,.4)";
       d.title = "Klick = Statistik zurücksetzen";
       d.onclick = () => {
-        stats = { matches: 0, byCountry: {}, totalSec: 0, skips: 0 };
+        stats = { matches: 0, byCountry: {}, byRegion: {}, totalSec: 0, skips: 0 };
         currentPartner = null;
         saveStats();
         renderStats();
@@ -372,11 +374,14 @@
     }
     const top = Object.entries(stats.byCountry).sort((a, b) => b[1] - a[1])
       .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
+    const topR = Object.entries(stats.byRegion || {}).sort((a, b) => b[1] - a[1])
+      .slice(0, 3).map(([c, n]) => c + " ×" + n).join(", ") || "–";
     const avg = stats.matches ? Math.round(stats.totalSec / stats.matches) : 0;
-    d.textContent = "📊 Matches " + stats.matches +
+    d.innerHTML = "📊 Matches " + stats.matches +
       (currentPartner ? " · live" : "") +
       " · Wechsels " + stats.skips +
-      " · Ø " + avg + "s · Top: " + top;
+      " · Ø " + avg + "s<br>🌍 Länder: " + top +
+      "<br>📍 Regionen: " + topR;
   }
 
   setInterval(tickStats, 2000);
@@ -399,6 +404,24 @@
     if (/^(textarea|input)$/i.test((e.target && e.target.tagName) || "")) lastOwnInput = Date.now();
   }, true);
 
+  // Sprache der Partnerin grob raten (Stoppwörter-Heuristik):
+  const LANG_WORDS = {
+    de: ["der", "die", "und", "ich", "du", "ist", "was", "wie", "hallo", "nicht", "mit", "für", "dir"],
+    en: ["the", "and", "you", "your", "hello", "what", "how", "where", "from", "with", "nice"],
+    es: ["hola", "que", "como", "estas", "eres", "muy", "bien", "desde"],
+    fr: ["salut", "bonjour", "comment", "merci", "juste"],
+    tr: ["merhaba", "nasilsin", "nereli", "nerden", "ben"],
+  };
+  function detectLang(text) {
+    const t = " " + text.toLowerCase().replace(/[^\p{L}\s']/gu, " ") + " ";
+    let best = null, bn = 0;
+    for (const lang of Object.keys(LANG_WORDS)) {
+      const n = LANG_WORDS[lang].reduce((a, w) => a + (t.includes(" " + w + " ") ? 1 : 0), 0);
+      if (n > bn) { bn = n; best = lang; }
+    }
+    return bn ? best.toUpperCase() : "?";
+  }
+
   // Partner-Nachrichten mitzählen UND mitschreiben (Gesprächsprotokoll):
   const mo = new MutationObserver(muts => {
     for (const m of muts) {
@@ -416,6 +439,7 @@
             currentPartner.log = currentPartner.log || [];
             currentPartner.log.push(n.data.trim().slice(0, 200));
             if (currentPartner.log.length > 100) currentPartner.log.shift();
+            if (!currentPartner.lang) currentPartner.lang = detectLang(n.data);
           }
           if (own) currentPartner.own = (currentPartner.own || 0) + 1;
           else if (!currentPartner.firstReply) currentPartner.firstReply = Date.now() - currentPartner.since;
@@ -448,7 +472,7 @@
     if (!p) { d.innerHTML = "<b>💬 Gespräch</b><br><i>Gerade niemand connected.</i>"; return; }
     const lines = (p.log || []).slice(-25).map(t => "💬 " + t).join("<br>");
     const fr = p.firstReply ? Math.round(p.firstReply / 1000) + "s bis erste Antwort" : "keine Antwort";
-    d.innerHTML = "<b>💬 " + p.key + "</b><br>" +
+    d.innerHTML = "<b>💬 " + p.key + (p.lang ? " · " + p.lang : "") + "</b><br>" +
       "Nachrichten: " + (p.msgs || 0) + " · eigene: " + (p.own || 0) + " · " + fr +
       (lines ? "<hr style='border-color:#00a7dd44'>" + lines : "<br><i>(noch nichts geschrieben)</i>");
   }
