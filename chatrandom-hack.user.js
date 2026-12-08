@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.7
+// @version      2.8
 // @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -16,6 +16,7 @@
   // Doppel-Installationen (Drag&Drop + Sync-Import) überleben:
   // nur die erste Kopie darf laufen, sonst kämpfen sie um dieselben Popups:
   // (DOM-Marker statt window-Flag: TM-Kopien können getrennte Welten haben)
+  if (location.hostname.startsWith("rest.")) return; // nur xhr-Relay, kein Chat-UI
   if (document.documentElement.dataset.crfLoaded) {
     console.log("[Chatrandom-Hack] Duplikat übersprungen");
     return;
