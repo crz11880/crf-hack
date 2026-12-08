@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Chatrandom Hack
 // @namespace    christian/chatrandom
-// @version      2.6
+// @version      2.7
 // @description  Auto-Weiter, Widen, Filter, Statistik, ÜSetsetzung, Recycling-Warner, VIP-Modus.
 // @match        https://*.chatrandom.com/*
 // @run-at       document-idle
@@ -65,11 +65,22 @@
     // Wochenend-Profil: Sa/So fließt der Welt-Pool dichter als der DE-Slice
     // -> am Wochenende sofort mit "Alle Länder" starten statt DE-zuerst-Warten:
     weekendLandAuto: true,
+    // 🎯 Strikte-Land-Modus: bei aktivem Länderfilter ausländische Partner
+    // nach kurzem Ansehen sofort wegswitchen (softes DE-first + Welt-Fallback
+    // der Seite füllt sonst kontinuierlich mit Nicht-DE zu):
+    strictLand: true,
+    strictGraceSekunden: 4,          // Sekunden Ansehen, dann Weiter
   };
   // -----------------------------------
 
   const log = (...a) => CONFIG.log && console.log("[Chatrandom-Hack]", ...a);
   const bodyText = () => document.body ? document.body.innerText : "";
+
+  // Dock-Toggle für strictLand überlebt Reloads:
+  try {
+    const v = localStorage.getItem("crf-strict");
+    if (v !== null) CONFIG.strictLand = v === "1";
+  } catch (e) {}
 
   // Finde ein klickbares Element, dessen Text STARTET mit `text`
   function findByText(text, exact = false) {
@@ -136,6 +147,13 @@
   function isWeekend() { const d = new Date().getDay(); return d === 0 || d === 6; }
   function effLand() {
     return (CONFIG.weekendLandAuto && isWeekend()) ? "" : CONFIG.land;
+  }
+
+  // 🎯 Strenge: Partner aus einem anderen Land als dem Ziel-Land:
+  function partnerIsForeign() {
+    const land = effLand();
+    return !!(CONFIG.strictLand && land && currentPartner &&
+      currentPartner.country && currentPartner.country !== land);
   }
 
   function landCode(name) {
@@ -213,7 +231,8 @@
 
     // Herz bei jedem neuen Partner: Likesinfluence auf den Algorithmus
     // (VIP-Modus liket automatisch — die Seite soll mich wichtig finden):
-    if ((CONFIG.autoHerz || CONFIG.vip) && currentPartner && !hearted.has(currentPartner.key)) {
+    if ((CONFIG.autoHerz || CONFIG.vip) && currentPartner && !hearted.has(currentPartner.key) &&
+        !partnerIsForeign()) {
       const h = findHeart();
       if (h) {
         clickEl(h, "Herz");
@@ -228,6 +247,16 @@
     // Partner schreibt fröhlich -> nichts automatisch wegschalten:
     const chatFresh = CONFIG.haltBeiChatSekunden &&
       (Date.now() - lastMsg) < CONFIG.haltBeiChatSekunden * 1000;
+
+    // 1a) 🎯 Strenge Länder-Disziplin: ausländischer Partner -> nach kurzem
+    //     Ansehen sofort weiter, damit die Roulette schneller Deutsche ausspuckt:
+    if (partnerIsForeign() && !widenActive) {
+      const foreignSince = (Date.now() - currentPartner.since) / 1000;
+      if (foreignSince > CONFIG.strictGraceSekunden && !chatFresh) {
+        clickEl(findByText("Weiter"), "Weiter (🎯 nicht " + effLand() + ")");
+        stats.strictSkips = (stats.strictSkips || 0) + 1; saveStats();
+      }
+    }
 
     // 1b) Widen-Mode: zu lange ohne Treffer -> Land kurz öffnen
     if (CONFIG.widenNachSekunden) {
@@ -261,7 +290,8 @@
     // 5) Begrüßung automatisch mitschicken (einmal pro Partner).
     //    VIP-Modus: ohne eigene greeting fällt "Hi 🙂" als Engagement-Signal draus:
     const greeting = CONFIG.greeting || (CONFIG.vip ? "Hi 🙂" : "");
-    if (greeting && currentPartner && !greeted.has(currentPartner.key)) {
+    if (greeting && currentPartner && !greeted.has(currentPartner.key) &&
+        !partnerIsForeign()) {
       const ta = document.querySelector("textarea, input[type=text]");
       if (ta) {
         ta.value = greeting;
@@ -434,7 +464,7 @@
         "border:1px solid rgba(0,167,221,.4)";
       d.title = "Klick = Statistik zurücksetzen";
       d.onclick = () => {
-        stats = { matches: 0, byCountry: {}, byRegion: {}, recent: [], totalSec: 0, skips: 0 };
+        stats = { matches: 0, byCountry: {}, byRegion: {}, recent: [], totalSec: 0, skips: 0, strictSkips: 0 };
         currentPartner = null;
         saveStats();
         renderStats();
@@ -450,6 +480,7 @@
     const deN = rec.filter(c => c === CONFIG.land).length;
     const deShare = rec.length ? Math.round((100 * deN) / rec.length) : null;
     d.innerHTML = (CONFIG.vip ? "👑 " : "") + "📊 Matches " + stats.matches +
+      (CONFIG.strictLand ? " · 🎯-Skips " + (stats.strictSkips || 0) : "") +
       " (Filter " + (stats.filterHits || 0) + " / Widen " + (stats.widenHits || 0) + ")" +
       (currentPartner ? " · live" : "") +
       " · Wechsels " + stats.skips +
@@ -598,6 +629,12 @@
       if (b) clickEl(b, "Dock: Blocken"); else toast("ℹ️ Block-Button nicht gefunden");
     });
     mk("💬", "Gesprächsprotokoll", () => toggleLog());
+    mk("🎯", "Nur-DE-Strenge an/aus (ausländische Partner automatisch wegswitchen)", () => {
+      CONFIG.strictLand = !CONFIG.strictLand;
+      try { localStorage.setItem("crf-strict", CONFIG.strictLand ? "1" : "0"); } catch (e) {}
+      toast(CONFIG.strictLand ? "🎯 Streng: nicht-deutsche Partner werden wegsgeskippt" : "🎯 Aus: alle Partner bleiben");
+      renderStats();
+    });
     mk("🌍", "Jetzt in alle Länder weiten", () => startWiden());
     mk("📊", "Statistik-Panel ein/aus", () => {
       CONFIG.statsPanel = !CONFIG.statsPanel;
